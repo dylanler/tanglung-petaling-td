@@ -1,0 +1,23 @@
+{
+  "name": "the-last-tanglung",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/cinzel": "^5.2.5",
+    "@fontsource-variable/lora": "^5.2.5",
+    "@fontsource-variable/nunito-sans": "^5.2.5",
+    "three": "^0.185.1"
+  },
+  "devDependencies": {
+    "@types/three": "^0.185.4",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.0"
+  }
+}

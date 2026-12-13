@@ -1,0 +1,56 @@
+# The Last Tanglung: Petaling Street
+
+A single-player 2.5D tower defense game built with Vite, TypeScript, Canvas 2D and the Web Audio API. The illuminated Petaling Arch is the goal at the far end of the lane. Defend it for ten waves to unlock endless mode.
+
+## Run locally
+
+Use Node.js 22.13+ or 24 and npm.
+
+```sh
+npm install
+npm run dev
+```
+
+`npm test` runs the simulation tests using Node’s TypeScript support. `npm run build` type-checks the project and writes the static site to `dist/`. Use `npm run preview` to serve it locally. For Vercel, import this directory as a Vite project with the default build command and output directory. The game needs no server functions or API credentials.
+
+## Play
+
+The street starts with a Tanglung Api and Meriam Buluh, RM 320 and 20 shrine health. Pick a tower and tap a glowing plus, select a plot first, or drag a card directly onto the street. Select a placed tower to inspect its range, buy up to two upgrades, or sell for 70% of its total cost.
+
+The lion starts ready. Trigger it in battle to send a shockwave from the arch toward the entrance. Kills and time in combat recharge it. Wave clears grant RM 45. Take a moment between waves to build or check the field guide. Endless mode keeps your defenses, funds and remaining health. The result screen can save a PNG scorecard locally.
+
+| Key | Action |
+| --- | --- |
+| 1–5 | Select a tower |
+| Space | Start the next wave |
+| Q | Lion Dance Awakening |
+| F | Switch between 1× and 2× |
+| P | Pause or resume |
+| H | Field guide |
+| M | Mute or unmute |
+| Escape | Cancel selection or toggle pause |
+
+Audio starts after a user gesture. The simulation pauses when the tab is hidden during a wave. Reloading starts a new run.
+
+## Project layout
+
+- `src/world.ts` holds the lane spline, ground projection and build sites.
+- `src/game.ts` implements the fixed-step simulation, economy, targeting, upgrades and waves.
+- `src/scene.ts` draws depth-sorted units, mist, lights, ranges and combat effects.
+- `src/audio.ts` synthesizes the soundscape in the browser.
+- `src/main.ts`, `src/style.css` and `index.html` handle interaction and layout.
+- `src/scorecard.ts` renders the end-of-run souvenir.
+
+## Artwork
+
+The game uses original artwork generated with the requested OpenAI image CLI, `openai_image.py`, using `gpt-image-2`. The background was converted to WebP. Sprite sheets and the wordmark were cropped, masked and optimized for local use. Generation is independent of game execution and the build.
+
+| Generation prompt | Source size | Final assets in [public/art](public/art/) |
+| --- | --- | --- |
+| [Street](art/prompts/petaling.txt) | 2048 × 1152 | petaling.webp |
+| [Towers and lion](art/prompts/towers.txt) | 1536 × 1024 | api, bamboo, tea, drum, spire, lion |
+| [Spirits](art/prompts/spirits.txt) | 2048 × 1024 | bayang, wisp, toyol and galah in poses 0 and 1 |
+| [Icons](art/prompts/icons.txt) | 1536 × 1024 | heart, coin, mask, lantern, pad, swords |
+| [Title](art/prompts/title.txt) | 1536 × 576 | title.webp |
+
+Fontsource packages supply the locally hosted Lora, Cinzel and Nunito Sans variable fonts. Their licenses are included in `public/licenses/`.
