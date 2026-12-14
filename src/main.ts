@@ -58,7 +58,7 @@ function listen() {
       if (e.kind === 'release') {
         resetSelection()
         const profit = e.reward > PACKET_COST
-        message(`${profit ? 'Huat!' : 'Ang Pau'} ×${e.targets.length}  ·  +RM ${e.reward}`, 1.78, true)
+        message(`${profit ? 'Jackpot!' : 'Ang Pau'} ×${e.targets.length}  ·  +RM ${e.reward}`, 1.78, true)
         if (profit) audio.payoff()
       }
       scene.event(e)
