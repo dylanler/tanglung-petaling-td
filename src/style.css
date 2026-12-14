@@ -645,6 +645,77 @@ kbd {
   background: linear-gradient(#e6a6ff, #a242ff);
   transition: width 0.15s;
 }
+#progress:has(+ #packet:not([hidden])) {
+  margin: 0 auto 0.65rem;
+  padding: 0.55rem 1rem;
+  font-size: 1.68rem;
+  min-width: 0;
+  width: 22rem;
+}
+#progress:has(+ #packet:not([hidden])) img {
+  width: 2.7rem;
+  height: 3rem;
+}
+#packet {
+  width: 25.9rem;
+  min-height: 8.2rem;
+  border: 0.25rem solid transparent;
+  border-radius: 1.35rem;
+  gap: 1.25rem;
+  background:
+    linear-gradient(#361b32, #140e23) padding-box,
+    var(--brass) border-box;
+  box-shadow: 0 0.45rem 1.2rem #0b0616, inset 0 0 0 0.25rem #381024;
+}
+#packet img {
+  width: 4.8rem;
+  opacity: 0.67;
+}
+#packet strong {
+  font-size: 2.25rem;
+}
+#offer {
+  display: block;
+  font: 800 1.74rem/1.4 var(--numbers);
+  color: var(--gold);
+}
+#packet.lit {
+  background:
+    linear-gradient(#b12a17, #630b16) padding-box,
+    var(--gild) border-box;
+}
+#packet.lit img {
+  opacity: 1;
+  filter: drop-shadow(0 0 0.9rem #ff8b13);
+}
+#packet.profit {
+  box-shadow: 0 0 1.9rem #ff9711ce, inset 0 0 1.25rem #ffbc4c;
+  border-color: #ffed9c;
+}
+#packet.profit #offer {
+  color: #fffdbb;
+}
+@media (pointer: coarse) {
+  #packet kbd {
+    display: none;
+  }
+}
+@media (max-width: 760px) and (orientation: landscape) {
+  #packet {
+    min-height: 44px;
+    gap: 0.75rem;
+  }
+  #packet kbd {
+    display: none;
+  }
+  #packet strong {
+    font-size: 11px;
+  }
+  #offer,
+  #progress:has(+ #packet:not([hidden])) {
+    font-size: 9px;
+  }
+}
 #loading,
 #overlay {
   position: absolute;
@@ -724,16 +795,35 @@ h3 {
 }
 #notice {
   position: absolute;
-  top: 11.5rem;
+  top: 10rem;
   left: 50%;
   transform: translateX(-50%);
   pointer-events: none;
-  padding: 0.7em 1.36em;
+  padding: 0.46em 1.15em;
   font-weight: 700;
   border-radius: 0.68em;
   white-space: nowrap;
   z-index: 3;
   animation: arrive 0.17s ease-out;
+}
+#notice.payout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7em;
+  padding: 0.37em 0.7em;
+  background: linear-gradient(#bd391c, #600718) padding-box, var(--gild) border-box;
+  text-shadow: 0 2px 0 #670b11;
+  font: 900 max(16px, 2.7rem)/1 var(--numbers);
+  border-radius: 0.45em;
+}
+#notice.payout::before,
+#notice.payout::after {
+  content: '';
+  width: 1.15em;
+  height: 1.15em;
+  background: url(/art/coin.webp) center / contain no-repeat;
+  filter: drop-shadow(0 0 0.35em #ffbb35);
 }
 @keyframes arrive {
   from {
@@ -1125,6 +1215,9 @@ h3 {
   .wave-controls {
     bottom: 33rem;
     scale: 1.58;
+  }
+  #notice {
+    top: 26vh;
   }
 }
 @media (min-aspect-ratio: 22/10) {

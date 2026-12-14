@@ -1,5 +1,5 @@
 import './style.css'
-import { Game, towers, stats, spirits, formation, upgradeCost, sellValue } from './game.ts'
+import { Game, towers, stats, spirits, formation, upgradeCost, sellValue, PACKET_COST, PACKET_RATE } from './game.ts'
 import { Scene, loadArt } from './scene.ts'
 import { plots, WIDTH, HEIGHT, clamp } from './world.ts'
 import { Soundscape } from './audio.ts'
@@ -20,6 +20,8 @@ $('dock').innerHTML = towers
 $('lion').classList.add('ready')
 
 const audio = new Soundscape()
+const packet = $('packet')
+const packetRules = `Once a wave, trade RM ${PACKET_COST} of your clear reward for RM ${PACKET_RATE} per spirit lit by Tanglung Api. Burst them for half their max health (12% on bosses). Overlapping light counts once.`
 const cards = Array.from(document.querySelectorAll<HTMLButtonElement>('.card'))
 const hint = $('hint'),
   detail = $('detail'),
@@ -35,8 +37,9 @@ let drag: { id: number; type: number; x: number; y: number; moved: boolean } | n
 let suppressClick = false
 let loaded = false
 
-function message(label: string, delay = 2.4) {
+function message(label: string, delay = 2.4, reward = false) {
   notice.textContent = label
+  notice.classList.toggle('payout', reward)
   notice.hidden = false
   toastTime = game.time + delay
 }
@@ -44,7 +47,15 @@ function listen() {
   game.emit = (e) => {
     if (e.kind === 'sound') audio.play(e.name)
     else if (e.kind === 'message') message(e.label)
-    else scene.event(e)
+    else {
+      if (e.kind === 'release') {
+        resetSelection()
+        const profit = e.reward > PACKET_COST
+        message(`${profit ? 'Huat!' : 'Ang Pau'} ×${e.targets.length}  ·  +RM ${e.reward}`, 1.78, true)
+        if (profit) audio.payoff()
+      }
+      scene.event(e)
+    }
   }
 }
 listen()
@@ -250,8 +261,12 @@ detail.onclick = (e) => {
 }
 
 function startWave() {
-  if (modal || game.phase !== 'prep') return
+  if (!loaded || modal || game.phase !== 'prep') return
   resetSelection()
+  if (game.wave === 1) {
+    audio.startRun()
+    message('Tap Ang Pau at ×3 for profit', 4.5)
+  }
   game.start()
 }
 $('start').onclick = startWave
@@ -266,6 +281,22 @@ $('start').onpointerenter = (e) => {
 }
 $('start').onpointerleave = () => {
   hint.hidden = true
+}
+
+packet.onpointermove = (e) => {
+  if (e.pointerType === 'mouse' && hint.hidden && !packet.hidden)
+    tooltip(packet, `<h3>Ang Pau</h3><small>Lantern burst · E</small><p>${packetRules}</p>`)
+}
+packet.onpointerleave = () => {
+  hint.hidden = true
+}
+packet.onclick = () => {
+  if (modal || game.phase !== 'combat' || game.packetOpened) return
+  hint.hidden = true
+  if (!game.openPacket()) {
+    const hasLantern = game.units.some((t) => t?.type === 0)
+    message(hasLantern ? 'Wait for spirits to enter lantern light' : 'Build Tanglung Api to light spirits')
+  }
 }
 
 $('lion').onpointerenter = (e) => {
@@ -314,9 +345,11 @@ function closeModal() {
   document.querySelector('header')!.inert = false
   $('lion').inert = false
   $('start').inert = false
+  packet.inert = false
 }
 function showModal(name: string) {
   if (!loaded) return
+  drag = null
   resetSelection()
   modal = name
   overlay.hidden = false
@@ -324,6 +357,7 @@ function showModal(name: string) {
   document.querySelector('header')!.inert = true
   $('lion').inert = true
   $('start').inert = true
+  packet.inert = true
   const over = !game.canEdit
   if (!over) audio.pause(true)
   const won = game.phase === 'won'
@@ -350,7 +384,8 @@ function showModal(name: string) {
         name === 'field'
           ? `
         <div class="entry">${icon('pad')}<div><h3>Build on the stone plots</h3><p>Choose a tower, then tap a + or drag the tower onto it. Tap a placed tower to upgrade or sell for 70% of its value.</p></div></div>
-        <div class="entry">${icon('swords')}<div><h3>Start a wave</h3><p>Towers attack automatically. Earn ringgit from fallen spirits and RM 45 after each wave. You can build during combat.</p></div></div>
+        <div class="entry">${icon('swords')}<div><h3>Start a wave</h3><p>Towers attack automatically. Earn ringgit from fallen spirits and RM 45 per clear with your Ang Pau sealed. You can build during combat.</p></div></div>
+        <div class="entry">${icon('lantern')}<div><h3>Ang Pau · E</h3><p>${packetRules} Use Teh Tarik to hold a crowd in the light.</p></div></div>
         <div class="entry">${icon('lion')}<div><h3>Lion Dance Awakening</h3><p>Unleash a shockwave from the arch to clear the lane and take 35% off every boss. It recharges over time in combat and with each kill.</p></div></div>
         <div class="shortcuts"><b>1–5</b> Towers <b>Space</b> Wave <b>Q</b> Lion <b>F</b> Speed <b>M</b> Sound <b>P</b> Pause</div>`
           : name === 'towers'
@@ -387,6 +422,7 @@ dialog.onclick = (e) => {
   const act = action(e)
   if (!act) return
   if (act === 'restart') {
+    audio.restart()
     game = new Game()
     listen()
     scene.reset()
@@ -435,7 +471,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault()
     startWave()
   }
-  const control: Record<string, string> = { q: 'lion', f: 'speed', p: 'pause', m: 'sound', h: 'guide' }
+  const control: Record<string, string> = { q: 'lion', e: 'packet', f: 'speed', p: 'pause', m: 'sound', h: 'guide' }
   if (control[key]) $(control[key]).click()
 })
 
@@ -445,7 +481,8 @@ function updateHUD() {
   if (scene.selected >= 0) showDetails()
   const { coins, lives, wave, remaining, phase } = game
   const charge = Math.floor(game.charge)
-  const state = [coins, lives, wave, charge, remaining, phase].join('-')
+  const lit = game.litSpirits.length
+  const state = [coins, lives, wave, charge, remaining, phase, lit, game.packetOpened].join('-')
   if (state === cached) return
   cached = state
   $('money').textContent = String(coins)
@@ -458,6 +495,11 @@ function updateHUD() {
   cards.forEach((card, i) => card.classList.toggle('unaffordable', coins < towers[i].price))
   $('start').hidden = phase !== 'prep'
   $('progress').hidden = phase !== 'combat'
+  packet.hidden = phase !== 'combat' || game.packetOpened
+  packet.classList.toggle('lit', lit > 0)
+  packet.classList.toggle('profit', lit * PACKET_RATE > PACKET_COST)
+  packet.querySelector('strong')!.textContent = lit ? 'Ang Pau ×' + lit : 'Ang Pau'
+  $('offer').textContent = lit ? `RM ${PACKET_COST} → ${lit * PACKET_RATE}` : 'Awaiting light'
   $('left').textContent = remaining + (remaining === 1 ? ' spirit left' : ' spirits left')
   $('track').querySelector('i')!.style.width = (100 * remaining) / Math.max(1, game.waveSize) + '%'
   if (!game.canEdit) showModal('end')
@@ -471,10 +513,12 @@ function frame(now: number) {
   prev = now
   if (!modal) {
     remainder += delta
+    const fighting = game.phase === 'combat'
     while (remainder >= STEP) {
       game.tick(STEP)
       remainder -= STEP
     }
+    if (fighting && game.phase === 'prep' && game.wave === 2) audio.payoff()
     scene.draw(game, delta)
     updateHUD()
     audio.ambience()

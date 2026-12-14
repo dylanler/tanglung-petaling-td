@@ -4,6 +4,7 @@ import {
   formation,
   Game,
   LION_DURATION,
+  PACKET_COST,
   spirits,
   stats,
   towers,
@@ -11,7 +12,7 @@ import {
   type Tower,
   type Enemy,
 } from './game.ts'
-import { at, clamp, END, HEIGHT, plots, TILT, WIDTH, type Point } from './world.ts'
+import { at, clamp, distance, END, HEIGHT, plots, TILT, WIDTH, type Point } from './world.ts'
 
 const TAU = Math.PI * 2
 type Ctx = CanvasRenderingContext2D
@@ -21,6 +22,7 @@ const types = [
   'pad',
   'coin',
   'lion',
+  'lantern',
   ...towers.map((t) => t.img),
   ...spirits.flatMap((s) => [s.img + '0', s.img + '1']),
 ]
@@ -137,6 +139,7 @@ export class Scene {
   private ctx: Ctx
   private stage = new Stage()
   private view = new View()
+  private reduced = matchMedia('(prefers-reduced-motion: reduce)')
   async init() {
     await this.stage.init(images.petaling)
     this.resize()
@@ -161,6 +164,7 @@ export class Scene {
   private sparks: Spark[] = []
   private scaleY = 1
   private scaleX = 1
+  private plotRadius = 60
   private time = 0
   private hover = -1
   private dragging: Point | null = null
@@ -184,6 +188,8 @@ export class Scene {
     const shape = height / HEIGHT / (width / WIDTH)
     this.scaleY = clamp(1 / shape, 0.78, 1.13)
     this.scaleX = clamp(shape ** 0.55, 0.96, 1.32)
+    // Keep the hit area forgiving when the board is scaled down on phones.
+    this.plotRadius = clamp((24 * WIDTH) / (width * this.scaleX), 60, 82)
   }
 
   point(clientX: number, clientY: number) {
@@ -197,7 +203,7 @@ export class Scene {
       const x = (p.x - plots[i].x) / this.scaleX
       const y = (p.y - plots[i].y) / this.scaleY
       if (t && Math.abs(x) < 58 && y >= -135 && y < 12) return i
-      if (Math.hypot(x, y * 1.55) < 60) return i
+      if (Math.hypot(x, y * 1.55) < this.plotRadius) return i
     }
     return -1
   }
@@ -369,10 +375,40 @@ export class Scene {
     const tower = g.units[site]
     if (site >= 0 && (tower || this.building >= 0)) {
       const type = tower?.type ?? this.building
-      this.range(plots[site], stats(type, tower?.level || 1).range, towers[type].color)
+      const radius = stats(type, tower?.level || 1).range
+      this.range(plots[site], radius, towers[type].color)
+      if (type === 0) this.lanternPath(plots[site], radius)
     }
     c.imageSmoothingQuality = 'medium'
     for (let i = 0; i < plots.length; ++i) if (!g.units[i]) this.pad(i)
+  }
+
+  // Trace the part of the winding lane covered by a proposed or selected lantern.
+  private lanternPath(p: Point, radius: number) {
+    const c = this.ctx
+    c.save()
+    c.lineCap = 'round'
+    c.beginPath()
+    let inside = false
+    for (let s = 0; s <= END; s += 6) {
+      const q = at(s)
+      const lit = distance(p, q) <= radius
+      if (lit && inside) c.lineTo(q.x, q.y)
+      else if (lit) c.moveTo(q.x, q.y)
+      inside = lit
+    }
+    c.strokeStyle = '#9a281a88'
+    c.lineWidth = 18
+    c.stroke()
+    c.strokeStyle = '#ffbd44'
+    c.lineWidth = 6
+    c.stroke()
+    c.setLineDash([3, 33])
+    c.lineDashOffset = -this.time * 42
+    c.strokeStyle = '#fffbd4'
+    c.lineWidth = 9
+    c.stroke()
+    c.restore()
   }
 
   private range(p: Point, radius: number, color: string) {
@@ -524,6 +560,14 @@ export class Scene {
     c.translate(e.x, e.y)
     c.scale(this.scaleX, this.scaleY)
     shadow(c, 0, 0, h * 0.65, h * 0.25)
+    if (e.lit > 0) {
+      glow(c, 0, 0, 64, 28, '#ff9c17', 0.85)
+      c.beginPath()
+      c.ellipse(0, 0, 33, 12, 0, 0, TAU)
+      c.strokeStyle = '#fff190'
+      c.lineWidth = 3
+      c.stroke()
+    }
     glow(c, 0, -h * 0.38, h * 0.9, h * 0.85, info.color, 0.34 + 0.05 * bounce)
     if (e.slow > 0) glow(c, 0, 0, h * 0.68, 12, '#ffaa12', 0.52)
     if (ahead.x < e.x) c.scale(-1, 1)
@@ -546,6 +590,15 @@ export class Scene {
       const pct = e.hp / e.max
       c.fillStyle = pct > 0.5 ? '#87ee57' : pct > 0.24 ? '#ffbe32' : '#ff5c31'
       c.fillRect(0, 0, width * pct, 5)
+      if (e.lit > 0) {
+        const size = 29 * this.scaleX
+        const y = -size - 4 + Math.cos(this.time * 5 + e.id) * 2
+        c.translate(width / 2, y)
+        c.scale(1, this.scaleY / this.scaleX)
+        glow(c, 0, 0, size, size, '#ff6a10', 0.9)
+        c.drawImage(images.lantern, -size / 2, -size / 2, size, size * 1.41)
+        glow(c, 0, 0, size / 2, size / 2, '#ffe03d', 0.7)
+      }
       c.restore()
     }
   }
@@ -616,6 +669,91 @@ export class Scene {
     }
   }
 
+  // A profitable packet sends three strands of gold silk home to the arch.
+  private silk(p: Point, age: number) {
+    const c = this.ctx
+    const arch = at(END)
+    const endY = arch.y - 61
+    for (let i = 0; i < 3; i++) {
+      const head = (age - 0.08 * i) * 1.7
+      if (head <= 0 || head >= 1.45) continue
+      const steps = 22
+      for (let j = steps; j >= 0; j--) {
+        const t = head - j * 0.018
+        if (t < 0 || t > 1) continue
+        const opacity = (1 - j / steps) ** 2
+        const arc = Math.sin(Math.PI * t)
+        const x = p.x + (arch.x - p.x) * t
+        const y = p.y + (endY - p.y) * t - arc * (83 + 37 * i + 44 * Math.sin(t * TAU + i))
+        glow(c, x, y, 54, 31, i === 1 ? '#ffda42' : '#ff531c', 0.48 * opacity)
+        glow(c, x, y, 21, 10, '#ffea64', 0.92 * opacity)
+        c.globalAlpha = Math.sqrt(opacity)
+        c.fillStyle = j % 2 ? '#fff4aa' : '#ff9c2c'
+        c.fillRect(x, y + Math.sin(j * 13 + i) * j * 1.7, 7, 4)
+        c.globalAlpha = 1
+        if (!j) c.drawImage(images.coin, x - 15, y - 15, 30, 30)
+      }
+    }
+    const arrival = clamp((age - 0.52) * 2.1, 0, 1)
+    const intensity = Math.sin(arrival * Math.PI)
+    glow(c, arch.x, endY, 222, 194, '#ff9612', intensity)
+    glow(c, arch.x, endY, 190, 11, '#fff7ba', intensity)
+  }
+
+  // Each marked spirit releases its own lantern. Positions are sampled from the
+  // simulation clock so the silk trails freeze with the action, even at 2×.
+  private festival(fx: Extract<Fx, { kind: 'release' }>) {
+    const c = this.ctx
+    const { age, targets, reward, p } = fx
+    const fade = Math.min(1, (1 - age) * 4)
+    c.fillStyle = 'rgba(15, 3, 30, ' + 0.29 * fade + ')'
+    c.fillRect(0, 0, WIDTH, HEIGHT)
+    if (reward > PACKET_COST && !this.reduced.matches) this.silk(p, age)
+    targets.forEach(({ x, y }, i) => {
+      const t = clamp((age - (i % 5) * 0.028) * 1.15, 0, 1)
+      const spread = Math.min(1, t * 2.8)
+      const r = 122 * (1 - (1 - spread) ** 3)
+      c.save()
+      c.translate(x, y)
+      glow(c, 0, -18, 157, 177, '#ff6c08', 1 - spread)
+      c.globalAlpha = 1 - spread
+      c.lineWidth = 5
+      c.strokeStyle = '#fff4a9'
+      c.beginPath()
+      c.ellipse(0, 0, r, r * TILT, 0, 0, TAU)
+      c.stroke()
+      // Cascading gold willow sparks with a trailing ember at each tip.
+      const arc = Math.sqrt(t)
+      c.lineWidth = 2.6
+      for (let j = 0; j < 20; j++) {
+        const angle = j * TAU / 20 + i
+        const dx = Math.cos(angle) * (j % 2 ? 151 : 208)
+        const dy = Math.sin(angle) * 153 - 136
+        const tail = Math.max(0, arc - 0.14 * (1 - t))
+        c.globalAlpha = (1 - t) * fade
+        c.strokeStyle = j % 2 ? '#ff7329' : '#ffde62'
+        c.beginPath()
+        c.moveTo(dx * tail, dy * tail + tail ** 3 * 117)
+        c.lineTo(dx * arc, dy * arc + arc ** 3 * 117)
+        c.stroke()
+        glow(c, dx * arc, dy * arc + arc ** 3 * 117, 11, 11, '#ffce46', 1)
+      }
+      c.globalAlpha = fade
+      // Hold the globes below the title for a beat before they drift off-screen.
+      const rise = clamp(y - 190, 52, 146)
+      const lift = this.reduced.matches ? 55 : rise * (1 - (1 - t) ** 6) + 165 * t ** 3
+      const drift = this.reduced.matches ? 0 : Math.sin(t * 3 + i * 2) * t * 61
+      c.translate(drift, -lift - 29)
+      c.scale(this.scaleX, this.scaleY)
+      c.rotate(0.18 * Math.sin(i + t * 6))
+      const size = 34 + 40 * Math.sin(t * Math.PI)
+      glow(c, 0, 0, size * 1.8, size * 2, '#ff6214', 0.83)
+      c.drawImage(images.lantern, -size / 2, -size / 2, size, size * 1.41)
+      glow(c, 0, 0, size * 0.58, size * 0.62, '#ffbc29', 0.79)
+      c.restore()
+    })
+  }
+
   private particles(dt: number) {
     const c = this.ctx,
       t = this.time
@@ -646,7 +784,9 @@ export class Scene {
     for (const fx of this.effects) {
       const { p, age } = fx
       c.save()
-      if (fx.kind === 'text') {
+      if (fx.kind === 'release') {
+        this.festival(fx)
+      } else if (fx.kind === 'text') {
         c.globalAlpha = Math.min(1, (1 - age) * 3)
         c.font = '900 23px "Nunito Sans Variable",sans-serif'
         c.textAlign = 'center'
@@ -692,7 +832,7 @@ export class Scene {
         c.fill()
       }
       c.restore()
-      fx.age += dt * { text: 1, ring: 1.93, burst: 3.2, bolt: 4 }[fx.kind]
+      fx.age += dt * { text: 1, ring: 1.93, burst: 3.2, bolt: 4, release: 0.56 }[fx.kind]
     }
     this.effects = this.effects.filter((f) => f.age < 1)
   }
@@ -730,6 +870,7 @@ export class Scene {
           offset: 0,
           flash: 0,
           slow: 0,
+          lit: 0,
         }
         order.push({ y: p.y, draw: () => this.enemy(scout, true) })
       })

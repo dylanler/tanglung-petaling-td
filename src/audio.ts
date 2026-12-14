@@ -2,7 +2,9 @@ import type { Sound } from './game.ts'
 
 type Voice = OscillatorType | 'noise'
 
-// All instruments are synthesized locally. The first user gesture opens the audio context.
+type Track = 'score' | 'intro' | 'payoff'
+
+// Keep recordings and synthesized instruments on the same clock and mute bus.
 export class Soundscape {
   muted = false
   private context?: AudioContext
@@ -12,9 +14,98 @@ export class Soundscape {
   private nextPop = 0
   private beat = 0
   private cooldowns = new Map<Sound, number>()
+  private scoreGain?: GainNode
+  private fallback = false
+  private speech?: AudioBufferSourceNode
+  private cues: Track[] = []
+  private celebrated = false
+  private tracks = new Map<Track, Promise<AudioBuffer | null>>()
+
+  private async load(ctx: AudioContext, name: Track) {
+    try {
+      const response = await fetch('/' + name + '.mp3')
+      if (!response.ok) return null
+      return await ctx.decodeAudioData(await response.arrayBuffer())
+    } catch {
+      return null
+    }
+  }
+
+  private async score(ctx: AudioContext) {
+    this.scoreGain = ctx.createGain()
+    this.scoreGain.gain.value = 0.31
+    this.scoreGain.connect(this.bus!)
+    const buffer = await this.tracks.get('score')
+    if (ctx !== this.context) return
+    if (!buffer) {
+      this.fallback = true
+      return
+    }
+    const music = ctx.createBufferSource()
+    music.buffer = buffer
+    music.loop = true
+    music.connect(this.scoreGain)
+    music.start()
+  }
+
+  private async speak() {
+    const ctx = this.context
+    const cue = this.cues[0]
+    if (!ctx || !cue || this.muted) return
+    const buffer = await this.tracks.get(cue)
+    if (ctx !== this.context || this.cues[0] !== cue || this.muted) return
+    if (!buffer) {
+      this.cues.shift()
+      void this.speak()
+      return
+    }
+    const voice = ctx.createBufferSource()
+    this.speech = voice
+    voice.buffer = buffer
+    const gain = ctx.createGain()
+    gain.gain.value = 1.35
+    voice.connect(gain).connect(this.bus!)
+    this.scoreGain!.gain.setTargetAtTime(0.14, ctx.currentTime, 0.035)
+    voice.onended = () => {
+      if (this.speech !== voice) return
+      this.speech = undefined
+      this.scoreGain!.gain.setTargetAtTime(0.31, ctx.currentTime, 0.16)
+      this.cues.shift()
+      void this.speak()
+    }
+    voice.start()
+  }
+
+  startRun() {
+    this.unlock()
+    if (!this.context || this.muted) return
+    this.cues.push('intro')
+    void this.speak()
+  }
+
+  payoff() {
+    if (this.celebrated || this.muted || !this.context) return
+    this.celebrated = true
+    this.cues.push('payoff')
+    if (this.cues.length === 1) void this.speak()
+  }
+
+  restart() {
+    // Also discard scheduled gongs, lion beats and pending decodes from this run.
+    if (this.context) void this.context.close()
+    this.context = undefined
+    this.bus = this.scoreGain = undefined
+    this.noise = undefined
+    this.speech = undefined
+    this.tracks.clear()
+    this.cooldowns.clear()
+    this.cues.length = 0
+    this.celebrated = this.fallback = false
+    this.nextBeat = this.nextPop = this.beat = 0
+  }
 
   unlock() {
-    if (this.muted || !window.AudioContext) return
+    if (this.muted || document.hidden || !window.AudioContext) return
     if (!this.context) {
       const ctx = (this.context = new AudioContext())
       this.bus = ctx.createGain()
@@ -24,6 +115,8 @@ export class Soundscape {
       this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
       const data = this.noise.getChannelData(0)
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+      for (const name of ['score', 'intro', 'payoff'] as const) this.tracks.set(name, this.load(ctx, name))
+      void this.score(ctx)
     }
     if (this.context.state === 'suspended') void this.context.resume()
   }
@@ -31,13 +124,17 @@ export class Soundscape {
   mute() {
     this.muted = !this.muted
     if (!this.muted) this.unlock()
+    else {
+      this.cues.length = 0
+      this.speech?.stop()
+    }
     if (this.context) this.bus!.gain.setTargetAtTime(this.muted ? 0 : 0.58, this.context.currentTime, 0.025)
   }
 
   pause(on: boolean) {
     if (this.context) {
       if (on) void this.context.suspend()
-      else if (!this.muted) void this.context.resume()
+      else if (!this.muted && !document.hidden) void this.context.resume()
     }
   }
 
@@ -85,7 +182,7 @@ export class Soundscape {
       this.note(370, 0.024, 0.48, 'noise', 0, 155, 0.07)
       this.nextPop = ctx.currentTime + 0.08 + Math.random() * 0.32
     }
-    if (ctx.currentTime < this.nextBeat) return
+    if (!this.fallback || ctx.currentTime < this.nextBeat) return
     this.nextBeat = ctx.currentTime + 0.68
     const melody = [
       587, 440, 0, 523, 392, 0, 294, 0, 349, 392, 440, 0, 587, 0, 698, 0, 880, 698, 587, 0, 523, 392, 0, 440, 294,
@@ -157,6 +254,21 @@ export class Soundscape {
       case 'hurt':
         n(134, 0.22, 0.81, 'triangle', 0, 42)
         n(300, 0.3, 0.38, 'noise')
+        break
+      case 'profit':
+        n(880, 0.07, 0.48, 'sine')
+        n(1175, 0.085, 0.58, 'sine', 0.075)
+        break
+      case 'angPau':
+        // A bamboo thump, a rising fuse, then the cascade of lantern bells.
+        n(195, 0.45, 0.64, 'sine', 0, 43)
+        n(420, 0.29, 0.44, 'noise', 0, 4200, 0.12)
+        ;[392, 587, 784, 880, 1175, 1568].forEach((f, i) => {
+          const delay = 0.085 * i
+          n(f, 0.13, 1.22, 'sine', delay)
+          n(f * 2.01, 0.038, 0.47, 'sine', delay)
+          n(4800, 0.12, 0.11, 'noise', delay + 0.17, 322)
+        })
         break
       case 'lion':
         for (let i = 0; i < 8; i++) {

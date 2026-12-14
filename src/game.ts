@@ -6,7 +6,7 @@ export const towers = [
     img: 'api',
     title: 'Tanglung Api',
     role: 'Ember bolts',
-    desc: 'Pierces the mist with lantern light and fires quick ember bolts at the leading spirit.',
+    desc: 'Fires quick ember bolts. Spirits in its light can be caught in an Ang Pau burst. Spread lanterns to catch more.',
     color: '#ff9244',
     price: 80,
     range: 260,
@@ -156,6 +156,7 @@ export type Enemy = Point & {
   flash: number
   slow: number
   offset: number
+  lit: number
 }
 export type Shot = {
   type: number
@@ -181,6 +182,8 @@ export type Sound =
   | 'thunder'
   | 'hurt'
   | 'lion'
+  | 'profit'
+  | 'angPau'
   | 'victory'
   | 'defeat'
 export type Event =
@@ -189,9 +192,15 @@ export type Event =
   | { kind: 'ring'; p: Point; color: string; size: number }
   | { kind: 'text'; p: Point; label: string; color: string }
   | { kind: 'bolt'; p: Point; origin: Point }
+  | { kind: 'release'; p: Point; targets: Point[]; reward: number }
   | { kind: 'message'; label: string }
 
 export const LION_DURATION = 1.65
+export const WAVE_REWARD = 45
+export const PACKET_COST = 20
+export const PACKET_RATE = 10
+const LIGHT_GRACE = 0.32
+const TAP_BUFFER = 0.35
 export const makeTower = (type: number): Tower => ({
   type,
   level: 1,
@@ -207,6 +216,9 @@ export class Game {
   kills = 0
   charge = 100
   lion = -1
+  packetOpened = false
+  private packetBuffer = 0
+  private profitChimed = false
   damageFlash = 0
   time = 0
   units: (Tower | null)[] = plots.map((_, i) => (i === 0 ? makeTower(0) : i === 5 ? makeTower(1) : null))
@@ -237,12 +249,70 @@ export class Game {
   get remaining() {
     return this.pending.length + this.enemies.length
   }
+  get litSpirits() {
+    return this.enemies.filter((e) => e.hp > 0 && e.lit > 0)
+  }
+  get clearReward() {
+    return WAVE_REWARD - (this.packetOpened ? PACKET_COST : 0)
+  }
+
+  // Share the tower's actual footprint with the preview, including upgrades.
+  private inLight(p: Point) {
+    return this.units.some((t, i) =>
+      t?.type === 0 && distance(p, plots[i]) <= stats(0, t.level).range,
+    )
+  }
+
+  private lightSpirits(dt: number, resetCoverage = false) {
+    if (this.phase !== 'combat' || this.packetOpened) return
+    let lit = 0
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue
+      if (this.inLight(e)) e.lit = LIGHT_GRACE
+      else e.lit = resetCoverage ? 0 : Math.max(0, e.lit - dt)
+      if (e.lit > 0) lit++
+    }
+    if (this.packetBuffer > 0 && lit) this.openPacket()
+    else if (!this.profitChimed && lit * PACKET_RATE > PACKET_COST) {
+      this.profitChimed = true
+      this.sound('profit')
+    }
+    this.packetBuffer = Math.max(0, this.packetBuffer - dt)
+  }
+
+  openPacket() {
+    if (this.phase !== 'combat' || this.packetOpened) return false
+    const targets = this.litSpirits
+    if (!targets.length) {
+      // A slightly early input can catch the next arrival, never spend on air.
+      if (this.units.some((t) => t?.type === 0)) this.packetBuffer = TAP_BUFFER
+      return false
+    }
+    this.packetOpened = true
+    this.packetBuffer = 0
+    const reward = targets.length * PACKET_RATE
+    this.coins += reward
+    this.sound('angPau')
+    this.emit({
+      kind: 'release',
+      p: { x: targets[0].x, y: targets[0].y },
+      targets: targets.map(({ x, y }) => ({ x, y })),
+      reward,
+    })
+    for (const e of targets) {
+      e.lit = 0
+      this.hit(e, e.max * (e.type === 3 ? 0.12 : 0.5))
+    }
+    this.enemies = this.enemies.filter((e) => e.hp > 0)
+    return true
+  }
 
   build(site: number, type: number) {
     const cost = towers[type]?.price
     if (!this.canEdit || !plots[site] || !cost || this.units[site] || this.coins < cost) return false
     this.coins -= cost
     this.units[site] = makeTower(type)
+    if (type === 0) this.lightSpirits(0)
     this.sound('build')
     this.burst(plots[site], '#ffd57a', 95)
     this.ring(plots[site], '#ffe18d', 116)
@@ -255,6 +325,7 @@ export class Game {
     this.coins -= upgradeCost(t)
     t.spent += upgradeCost(t)
     t.level++
+    if (t.type === 0) this.lightSpirits(0)
     t.cooldown = 0
     this.sound('upgrade')
     this.burst(plots[site], '#ffbb40', 125)
@@ -269,18 +340,23 @@ export class Game {
     this.sound('coin')
     this.emit({ kind: 'text', label: '+RM ' + sellValue(t), p: plots[site], color: '#ffdc74' })
     this.units[site] = null
+    if (t.type === 0) this.lightSpirits(0, true)
     return true
   }
 
   start() {
     if (this.phase !== 'prep') return
     this.phase = 'combat'
+    this.packetOpened = false
+    this.packetBuffer = 0
+    this.profitChimed = false
     this.pending = formation(this.wave)
     this.waveSize = this.pending.length
     this.spawnDelay = 1
     this.sound('gong')
     // The three scouts seen in the mist enter first.
     for (const s of [259, 187, 119]) this.spawn(s)
+    this.lightSpirits(0)
     if (this.pending.includes(3)) this.message('Hantu Galah approaches!')
   }
 
@@ -312,6 +388,7 @@ export class Game {
       x: at(s).x,
       y: at(s).y + offset,
       offset,
+      lit: 0,
       max: hp,
       hp,
       speed: def.speed * (1 + Math.min(20, this.wave - 1) * 0.016),
@@ -400,7 +477,8 @@ export class Game {
   }
 
   private finishWave() {
-    this.coins += 45
+    const payout = this.clearReward
+    this.coins += payout
     this.charge = Math.min(100, this.charge + 10)
     this.pools = []
     this.shots = []
@@ -413,7 +491,7 @@ export class Game {
       this.sound('victory')
     } else {
       this.phase = 'prep'
-      this.message('Wave ' + this.wave + ' cleared  ·  +RM 45')
+      this.message('Wave ' + this.wave + ' cleared  ·  +RM ' + payout)
       this.wave++
       this.sound('upgrade')
     }
@@ -473,6 +551,7 @@ export class Game {
     this.units.forEach((t, i) => {
       if (t) this.fire(t, i, dt)
     })
+    this.lightSpirits(dt)
     this.enemies = this.enemies.filter((e) => e.hp > 0)
     if (!this.remaining) this.finishWave()
   }

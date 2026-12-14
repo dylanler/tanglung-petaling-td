@@ -17,13 +17,16 @@ npm run dev
 
 The street starts with a Tanglung Api and Meriam Buluh, RM 320 and 20 shrine health. Pick a tower and tap a glowing plus, select a plot first, or drag a card directly onto the street. Select a placed tower to inspect its range, buy up to two upgrades, or sell for 70% of its total cost.
 
-The lion starts ready. Trigger it in battle to send a shockwave from the arch toward the entrance. Kills and time in combat recharge it. Wave clears grant RM 45. Take a moment between waves to build or check the field guide. Endless mode keeps your defenses, funds and remaining health. The result screen can save a PNG scorecard locally.
+Every wave carries an **Ang Pau**. Leave it sealed for RM 45 on clear, or tap it once during combat to trade RM 20 of that reward for RM 10 immediately per lit spirit. The burst deals half of each target’s maximum health (12% on bosses). Catch three or more to turn a profit. Select a Tanglung Api to see its stretch of road, spread lanterns to cover more ground, or use Teh Tarik to hold a crowd in the light. Each spirit counts once, even where lanterns overlap.
+
+The lion starts ready. Trigger it in battle to send a shockwave from the arch toward the entrance. Kills and time in combat recharge it. Take a moment between waves to build or check the field guide. Endless mode keeps your defenses, funds and remaining health. The result screen can save a PNG scorecard locally.
 
 | Key | Action |
 | --- | --- |
 | 1–5 | Select a tower |
 | Space | Start the next wave |
 | Q | Lion Dance Awakening |
+| E | Open Ang Pau |
 | F | Switch between 1× and 2× |
 | P | Pause or resume |
 | H | Field guide |
@@ -37,7 +40,7 @@ Audio starts after a user gesture. The simulation pauses when the tab is hidden 
 - `src/world.ts` holds the lane spline, ground projection and build sites.
 - `src/game.ts` implements the fixed-step simulation, economy, targeting, upgrades and waves.
 - `src/scene.ts` draws depth-sorted units, mist, lights, ranges and combat effects.
-- `src/audio.ts` synthesizes the soundscape in the browser.
+- `src/audio.ts` synthesizes effects and plays `/score.mp3`, `/intro.mp3` and `/payoff.mp3` from the public directory. A synthesized melody takes over if the score fails to load.
 - `src/main.ts`, `src/style.css` and `index.html` handle interaction and layout.
 - `src/scorecard.ts` renders the end-of-run souvenir.
 
