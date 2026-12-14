@@ -15,7 +15,9 @@ npm run dev
 
 ## Play
 
-The street starts with a Tanglung Api and Meriam Buluh, RM 320 and 20 shrine health. Pick a tower and tap a glowing plus, select a plot first, or drag a card directly onto the street. Select a placed tower to inspect its range, buy up to two upgrades, or sell for 70% of its total cost.
+The street starts with a Tanglung Api and Meriam Buluh, RM 320 and 20 shrine health. On touch, tap a tower card to preview its stats, then tap a plus to build. If you select a plot first, tap the card again to confirm. You can also drag a card onto the street. Select a placed tower to inspect its range, buy up to two upgrades, or sell for 70% of its total cost.
+
+Tap Start Wave to scout the lineup, then Launch Wave to begin. On desktop, hover to scout and click to start. Before wave two, tap a suggested tower above a plot to preview its range and cost.
 
 Every wave carries an **Ang Pau**. Leave it sealed for RM 45 on clear, or tap it once during combat to trade RM 20 of that reward for RM 10 immediately per lit spirit. The burst deals half of each target’s maximum health (12% on bosses). Catch three or more to turn a profit. Select a Tanglung Api to see its stretch of road, spread lanterns to cover more ground, or use Teh Tarik to hold a crowd in the light. Each spirit counts once, even where lanterns overlap.
 

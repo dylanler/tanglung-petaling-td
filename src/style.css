@@ -843,6 +843,25 @@ h3 {
   z-index: 4;
   animation: arrive 0.14s ease;
 }
+#hint.pinned {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 0.8em 1em;
+  width: min(21em, 92vw);
+  max-width: 92vw;
+}
+#hint.pinned h3::after {
+  content: '×';
+  float: right;
+  color: var(--gold);
+}
+#hint.pinned p {
+  line-height: 1.25;
+}
+#hint.pinned footer {
+  margin: 0.4em 0;
+  padding-top: 0.5em;
+}
 #hint .preview {
   display: flex;
   align-items: center;

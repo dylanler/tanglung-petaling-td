@@ -198,14 +198,25 @@ export class Scene {
   }
 
   pick(game: Game, p: Point) {
+    const suggestion = this.planAt(game, p)
+    if (suggestion) return suggestion.site
     for (let i = plots.length - 1; i >= 0; i--) {
       const t = game.units[i]
       const x = (p.x - plots[i].x) / this.scaleX
       const y = (p.y - plots[i].y) / this.scaleY
-      if (t && Math.abs(x) < 58 && y >= -135 && y < 12) return i
+      const preview = this.selected === i && this.building >= 0
+      if ((t || preview) && Math.abs(x) < 58 && y >= -135 && y < 12) return i
       if (Math.hypot(x, y * 1.55) < this.plotRadius) return i
     }
     return -1
+  }
+
+  planAt(game: Game, p: Point) {
+    if (this.selected >= 0 || this.building >= 0) return
+    return game.suggestedBuilds.find(({ site }) => {
+      const center = plots[site]
+      return Math.hypot((p.x - center.x) / this.scaleX, (p.y - center.y) / this.scaleY + 62) <= this.plotRadius * 0.6
+    })
   }
 
   move(game: Game, p: Point | null, dragging = false) {
@@ -381,6 +392,27 @@ export class Scene {
     }
     c.imageSmoothingQuality = 'medium'
     for (let i = 0; i < plots.length; ++i) if (!g.units[i]) this.pad(i)
+    if (this.selected < 0 && this.building < 0)
+      for (const { site, type } of g.suggestedBuilds) this.suggestion(site, type)
+  }
+
+  private suggestion(site: number, type: number) {
+    const c = this.ctx
+    const tower = towers[type]
+    const p = plots[site]
+    c.save()
+    c.translate(p.x, p.y - 62 * this.scaleY)
+    c.scale(this.scaleX, this.scaleY)
+    c.beginPath()
+    c.arc(0, 0, 30, 0, TAU)
+    c.fillStyle = '#190e24'
+    c.fill()
+    c.lineWidth = 3
+    c.strokeStyle = tower.color
+    c.stroke()
+    glow(c, 0, 0, 48, 46, tower.color, 0.3)
+    c.drawImage(images[tower.img], -24, -26, 48, 52)
+    c.restore()
   }
 
   // Trace the part of the winding lane covered by a proposed or selected lantern.
@@ -442,6 +474,15 @@ export class Scene {
     c.translate(p.x, p.y)
     c.scale(this.scaleX, this.scaleY)
     if(!this.stage.live) shadow(c, 0, 12, 84, 39)
+    if (!lit) {
+      if (this.stage.live) {
+        // Live pads are already in the WebGL layer below the canvas.
+        c.fillStyle = '#0b082772'
+        c.beginPath()
+        c.ellipse(0, -6, 56, 33, 0, 0, TAU)
+        c.fill()
+      } else c.globalAlpha = 0.58
+    }
     if (lit) glow(c, 0, 0, 104, 69, '#ffb440', 0.54)
     const w = active ? 112 : 104
     const cached = this.stage.cache
@@ -451,7 +492,7 @@ export class Scene {
         if (preview) this.towerArt(this.building,1,0)
         else c.drawImage(cached.frames[5],-110,-167,220,220)
       }
-      if(!preview) glow(c,0,-9,48,33,'#ffa323', (lit ? 0.58 : 0.26)+0.09*Math.sin(this.time*3+i))
+      if (!preview && lit) glow(c, 0, -9, 48, 33, '#ffa323', 0.58 + 0.09 * Math.sin(this.time * 3 + i))
       c.restore()
       return
     }
@@ -576,31 +617,33 @@ export class Scene {
     if (e.flash > 0) {
       c.save()
       c.globalCompositeOperation = 'lighter'
-      c.globalAlpha = e.flash * 6
+      c.globalAlpha = e.flash * 3.5
       c.drawImage(img, -w / 2, -h, w, h)
       c.restore()
     }
     c.restore()
-    if (!scout) {
-      const width = e.type === 3 ? 94 : 49
-      c.save()
-      c.translate(e.x - width / 2, e.y - (h + 13) * this.scaleY)
-      c.fillStyle = '#160c22'
-      c.fillRect(-2, -2, width + 4, 9)
-      const pct = e.hp / e.max
-      c.fillStyle = pct > 0.5 ? '#87ee57' : pct > 0.24 ? '#ffbe32' : '#ff5c31'
-      c.fillRect(0, 0, width * pct, 5)
-      if (e.lit > 0) {
-        const size = 29 * this.scaleX
-        const y = -size - 4 + Math.cos(this.time * 5 + e.id) * 2
-        c.translate(width / 2, y)
-        c.scale(1, this.scaleY / this.scaleX)
-        glow(c, 0, 0, size, size, '#ff6a10', 0.9)
-        c.drawImage(images.lantern, -size / 2, -size / 2, size, size * 1.41)
-        glow(c, 0, 0, size / 2, size / 2, '#ffe03d', 0.7)
-      }
-      c.restore()
+  }
+
+  private healthBar(e: Enemy) {
+    const c = this.ctx
+    const width = e.type === 3 ? 94 : 49
+    c.save()
+    c.translate(e.x - width / 2, e.y - (spirits[e.type].size + 13) * this.scaleY)
+    c.fillStyle = '#160c22'
+    c.fillRect(-2, -2, width + 4, 10)
+    const pct = e.hp / e.max
+    c.fillStyle = pct > 0.5 ? '#87ee57' : pct > 0.24 ? '#ffbe32' : '#ff5c31'
+    c.fillRect(0, 0, width * pct, 6)
+    if (e.lit > 0) {
+      const size = 29 * this.scaleX
+      const y = -size - 4 + Math.cos(this.time * 5 + e.id) * 2
+      c.translate(width / 2, y)
+      c.scale(1, this.scaleY / this.scaleX)
+      glow(c, 0, 0, size, size, '#ff6a10', 0.65)
+      c.drawImage(images.lantern, -size / 2, -size / 2, size, size * 1.41)
+      glow(c, 0, 0, size / 2, size / 2, '#ffe03d', 0.5)
     }
+    c.restore()
   }
 
   private attacks(g: Game) {
@@ -685,8 +728,8 @@ export class Scene {
         const arc = Math.sin(Math.PI * t)
         const x = p.x + (arch.x - p.x) * t
         const y = p.y + (endY - p.y) * t - arc * (83 + 37 * i + 44 * Math.sin(t * TAU + i))
-        glow(c, x, y, 54, 31, i === 1 ? '#ffda42' : '#ff531c', 0.48 * opacity)
-        glow(c, x, y, 21, 10, '#ffea64', 0.92 * opacity)
+        glow(c, x, y, 54, 31, i === 1 ? '#ffda42' : '#ff531c', 0.28 * opacity)
+        glow(c, x, y, 21, 10, '#ffea64', 0.65 * opacity)
         c.globalAlpha = Math.sqrt(opacity)
         c.fillStyle = j % 2 ? '#fff4aa' : '#ff9c2c'
         c.fillRect(x, y + Math.sin(j * 13 + i) * j * 1.7, 7, 4)
@@ -706,6 +749,7 @@ export class Scene {
     const c = this.ctx
     const { age, targets, reward, p } = fx
     const fade = Math.min(1, (1 - age) * 4)
+    const intensity = Math.min(0.58, 0.96 / targets.length)
     c.fillStyle = 'rgba(15, 3, 30, ' + 0.29 * fade + ')'
     c.fillRect(0, 0, WIDTH, HEIGHT)
     if (reward > PACKET_COST && !this.reduced.matches) this.silk(p, age)
@@ -715,7 +759,7 @@ export class Scene {
       const r = 122 * (1 - (1 - spread) ** 3)
       c.save()
       c.translate(x, y)
-      glow(c, 0, -18, 157, 177, '#ff6c08', 1 - spread)
+      glow(c, 0, -18, 130, 135, '#ff6c08', intensity * (1 - spread))
       c.globalAlpha = 1 - spread
       c.lineWidth = 5
       c.strokeStyle = '#fff4a9'
@@ -736,7 +780,7 @@ export class Scene {
         c.moveTo(dx * tail, dy * tail + tail ** 3 * 117)
         c.lineTo(dx * arc, dy * arc + arc ** 3 * 117)
         c.stroke()
-        glow(c, dx * arc, dy * arc + arc ** 3 * 117, 11, 11, '#ffce46', 1)
+        glow(c, dx * arc, dy * arc + arc ** 3 * 117, 11, 11, '#ffce46', intensity * spread)
       }
       c.globalAlpha = fade
       // Hold the globes below the title for a beat before they drift off-screen.
@@ -747,9 +791,9 @@ export class Scene {
       c.scale(this.scaleX, this.scaleY)
       c.rotate(0.18 * Math.sin(i + t * 6))
       const size = 34 + 40 * Math.sin(t * Math.PI)
-      glow(c, 0, 0, size * 1.8, size * 2, '#ff6214', 0.83)
+      glow(c, 0, 0, size * 1.8, size * 2, '#ff6214', intensity)
       c.drawImage(images.lantern, -size / 2, -size / 2, size, size * 1.41)
-      glow(c, 0, 0, size * 0.58, size * 0.62, '#ffbc29', 0.79)
+      glow(c, 0, 0, size * 0.58, size * 0.62, '#ffbc29', intensity)
       c.restore()
     })
   }
@@ -782,11 +826,10 @@ export class Scene {
     }
     this.sparks = this.sparks.filter((s) => s.life > 0)
     for (const fx of this.effects) {
+      if (fx.kind === 'release' || fx.kind === 'burst') continue
       const { p, age } = fx
       c.save()
-      if (fx.kind === 'release') {
-        this.festival(fx)
-      } else if (fx.kind === 'text') {
+      if (fx.kind === 'text') {
         c.globalAlpha = Math.min(1, (1 - age) * 3)
         c.font = '900 23px "Nunito Sans Variable",sans-serif'
         c.textAlign = 'center'
@@ -817,8 +860,6 @@ export class Scene {
         c.lineWidth = 2.5
         c.strokeStyle = '#faffff'
         c.stroke()
-      } else if (fx.kind === 'burst') {
-        glow(c, p.x, p.y, fx.size, fx.size * 0.83, fx.color, 0.85 * (1 - age))
       } else {
         const r = fx.size * (0.1 + 0.9 * Math.sqrt(age))
         c.globalAlpha = 1 - age
@@ -832,7 +873,7 @@ export class Scene {
         c.fill()
       }
       c.restore()
-      fx.age += dt * { text: 1, ring: 1.93, burst: 3.2, bolt: 4, release: 0.56 }[fx.kind]
+      fx.age += dt * { text: 1, ring: 1.93, bolt: 4 }[fx.kind]
     }
     this.effects = this.effects.filter((f) => f.age < 1)
   }
@@ -849,6 +890,16 @@ export class Scene {
     c.lineJoin = 'round'
     c.imageSmoothingQuality = 'low'
     this.ground(g)
+    // Keep Ang Pau and kill flashes behind every surviving spirit.
+    for (const fx of this.effects) {
+      if (fx.kind === 'release') {
+        this.festival(fx)
+        fx.age += dt * 0.56
+      } else if (fx.kind === 'burst') {
+        glow(c, fx.p.x, fx.p.y, fx.size, fx.size * 0.83, fx.color, 0.64 * (1 - fx.age))
+        fx.age += dt * 3.2
+      }
+    }
     const order: { y: number; draw: () => void }[] = []
     g.units.forEach((t, i) => {
       if (t) order.push({ y: plots[i].y, draw: () => this.tower(t, i) })
@@ -895,5 +946,6 @@ export class Scene {
       c.fillRect(0, 0, WIDTH, HEIGHT)
       c.globalAlpha = 1
     }
+    for (const e of g.enemies) if (e.hp > 0) this.healthBar(e)
   }
 }

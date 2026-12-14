@@ -36,6 +36,13 @@ let toastTime = 0
 let drag: { id: number; type: number; x: number; y: number; moved: boolean } | null = null
 let suppressClick = false
 let loaded = false
+let previewingWave = false
+const startLabel = $('start').querySelector('span')!
+
+function isTap(e: MouseEvent) {
+  if (e instanceof PointerEvent && e.pointerType) return e.pointerType !== 'mouse'
+  return matchMedia('(hover: none)').matches
+}
 
 function message(label: string, delay = 2.4, reward = false) {
   notice.textContent = label
@@ -61,6 +68,10 @@ function listen() {
 listen()
 
 function resetSelection() {
+  if (previewingWave) {
+    previewingWave = false
+    startLabel.textContent = 'Start Wave'
+  }
   scene.selected = scene.building = hoveredCard = -1
   detail.hidden = hint.hidden = true
   lastDetails = ''
@@ -80,15 +91,21 @@ function build(i: number, type: number) {
   if (game.build(i, type)) resetSelection()
 }
 
-function choose(type: number) {
+function choose(type: number, preview = false) {
   if (modal || !game.canEdit) return
-  if (scene.selected >= 0 && !game.units[scene.selected]) {
-    build(scene.selected, type)
+  const plot = scene.selected >= 0 && !game.units[scene.selected] ? scene.selected : -1
+  const chosen = scene.building === type
+  if (plot >= 0 && (!preview || chosen)) {
+    build(plot, type)
     return
   }
-  const chosen = scene.building === type
   resetSelection()
-  if (chosen || !afford(towers[type].price)) return
+  if (chosen) return
+  if (preview) {
+    scene.selected = plot
+    cardHint(type, true)
+  }
+  if (!afford(towers[type].price)) return
   if (game.units.every((t) => t)) {
     message('All plots full · Select a tower to upgrade or sell')
     return
@@ -96,12 +113,19 @@ function choose(type: number) {
   audio.play('click')
   scene.building = type
   cards[type].classList.add('chosen')
-  message('Select a + to build ' + towers[type].name, 4)
+  if (!preview) message('Select a + to build ' + towers[type].name, 4)
 }
 
 function onField(e: MouseEvent) {
   if (modal) return
-  const index = scene.pick(game, scene.point(e.clientX, e.clientY))
+  const point = scene.point(e.clientX, e.clientY)
+  const plan = scene.planAt(game, point)
+  if (plan) {
+    scene.selected = plan.site
+    choose(plan.type, true)
+    return
+  }
+  const index = scene.pick(game, point)
   if (index >= 0 && !game.units[index] && scene.building >= 0) {
     build(index, scene.building)
     return
@@ -121,8 +145,9 @@ function overview(type: number, level = 1) {
   return info.power + ' damage'
 }
 
-function tooltip(target: HTMLElement, contents: string) {
+function tooltip(target: HTMLElement, contents: string, pinned = false) {
   if (modal) return
+  hint.classList.toggle('pinned', pinned)
   hint.innerHTML = contents
   hint.hidden = false
   const box = target.getBoundingClientRect()
@@ -131,13 +156,30 @@ function tooltip(target: HTMLElement, contents: string) {
   hint.style.top = Math.max(8, box.top - hint.offsetHeight - 18) + 'px'
 }
 
-function cardHint(i: number) {
+hint.onclick = () => {
+  if (previewingWave) resetSelection()
+  else hint.hidden = true
+}
+
+function cardHint(i: number, preview = false) {
   const t = towers[i]
+  const instruction = scene.selected >= 0 ? 'Tap the card or plot again to build' : 'Tap a + to build'
+  const action = preview && game.coins >= t.price && game.units.includes(null) ? `<small>${instruction}</small>` : ''
   tooltip(
     cards[i],
-    `<h3>${t.title}</h3><small>${t.role}</small><p>${t.desc}</p>
-    <footer>${overview(i)} <span>Range ${t.range}</span></footer>`,
+    `<h3>${t.title}</h3><small>${t.role} · RM ${t.price}</small><p>${t.desc}</p>
+    <footer>${overview(i)} <span>Range ${t.range}</span></footer>${action}`,
+    preview,
   )
+  if (!preview) return
+  if (innerWidth > innerHeight) {
+    const anchor = scene.selected < 0 ? WIDTH / 2 : plots[scene.selected].x
+    hint.style.left = anchor <= WIDTH / 2 ? innerWidth - hint.offsetWidth - 8 + 'px' : '8px'
+  } else if (scene.selected >= 0) {
+    const box = field.getBoundingClientRect()
+    const y = box.top + scene.screen(plots[scene.selected]).y * box.height / HEIGHT
+    if (y + 36 > hint.offsetTop) hint.style.top = Math.max(8, y - hint.offsetHeight - 60) + 'px'
+  }
 }
 cards.forEach((card, i) => {
   card.onpointerenter = (e) => {
@@ -148,14 +190,15 @@ cards.forEach((card, i) => {
       scene.building = i
     }
   }
-  card.onpointerleave = () => {
+  card.onpointerleave = (e) => {
+    if (e.pointerType !== 'mouse') return
     hint.hidden = true
     if (hoveredCard >= 0) {
       scene.building = hoveredCard = -1
     }
   }
-  card.onclick = () => {
-    if (!suppressClick) choose(i)
+  card.onclick = (e) => {
+    if (!suppressClick) choose(i, isTap(e))
   }
   card.onpointerdown = (e) => {
     if (modal || e.button !== 0) return
@@ -269,18 +312,34 @@ function startWave() {
   }
   game.start()
 }
-$('start').onclick = startWave
-$('start').onpointerenter = (e) => {
-  if (e.pointerType !== 'mouse') return
+function waveHint() {
   const all = formation(game.wave)
   const group = Array.from(new Set(all))
+  const tip = game.wave === 2
+    ? '<p>Slow Toyol with Teh Tarik near the entrance, or catch more in Ang Pau with Tanglung Api at the lower bend.</p>'
+    : ''
   tooltip(
     $('start'),
-    `<h3>Wave ${game.wave}</h3>${group.map((k) => `<div class="preview">${icon(spirits[k].img + '0')}${spirits[k].name} <b>×${all.filter((n) => n === k).length}</b></div>`).join('')}`,
+    `<h3>Wave ${game.wave}</h3>${group.map((k) => `<div class="preview">${icon(spirits[k].img + '0')}${spirits[k].name} <b>×${all.filter((n) => n === k).length}</b></div>`).join('')}${tip}`,
+    previewingWave,
   )
 }
-$('start').onpointerleave = () => {
-  hint.hidden = true
+$('start').onclick = (e) => {
+  if (!loaded || modal || game.phase !== 'prep') return
+  if (isTap(e) && (!previewingWave || hint.hidden)) {
+    resetSelection()
+    previewingWave = true
+    startLabel.textContent = 'Launch Wave'
+    waveHint()
+    return
+  }
+  startWave()
+}
+$('start').onpointerenter = (e) => {
+  if (e.pointerType === 'mouse') waveHint()
+}
+$('start').onpointerleave = (e) => {
+  if (e.pointerType === 'mouse') hint.hidden = true
 }
 
 packet.onpointermove = (e) => {
@@ -384,7 +443,7 @@ function showModal(name: string) {
         name === 'field'
           ? `
         <div class="entry">${icon('pad')}<div><h3>Build on the stone plots</h3><p>Choose a tower, then tap a + or drag the tower onto it. Tap a placed tower to upgrade or sell for 70% of its value.</p></div></div>
-        <div class="entry">${icon('swords')}<div><h3>Start a wave</h3><p>Towers attack automatically. Earn ringgit from fallen spirits and RM 45 per clear with your Ang Pau sealed. You can build during combat.</p></div></div>
+        <div class="entry">${icon('swords')}<div><h3>Start a wave</h3><p>Hover over Start Wave or tap it to scout the lineup. Towers attack automatically. Earn ringgit from fallen spirits and RM 45 per clear with your Ang Pau sealed. You can build during combat.</p></div></div>
         <div class="entry">${icon('lantern')}<div><h3>Ang Pau · E</h3><p>${packetRules} Use Teh Tarik to hold a crowd in the light.</p></div></div>
         <div class="entry">${icon('lion')}<div><h3>Lion Dance Awakening</h3><p>Unleash a shockwave from the arch to clear the lane and take 35% off every boss. It recharges over time in combat and with each kill.</p></div></div>
         <div class="shortcuts"><b>1–5</b> Towers <b>Space</b> Wave <b>Q</b> Lion <b>F</b> Speed <b>M</b> Sound <b>P</b> Pause</div>`
@@ -442,6 +501,7 @@ dialog.onclick = (e) => {
 }
 
 window.addEventListener('resize', () => {
+  if (previewingWave) resetSelection()
   hint.hidden = true
   positionDetails()
 })
@@ -463,7 +523,7 @@ window.addEventListener('keydown', (e) => {
   }
   audio.unlock()
   if (key === 'escape') {
-    if (scene.selected >= 0 || scene.building >= 0) resetSelection()
+    if (previewingWave || scene.selected >= 0 || scene.building >= 0) resetSelection()
     else showModal('pause')
   }
   if (/^[1-5]$/.test(key)) choose(Number(key) - 1)

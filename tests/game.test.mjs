@@ -154,6 +154,43 @@ test('overlapping lanterns catch a boss once and deal reduced damage', () => {
   assert.equal(game.coins, 320 - 80 + 30)
 })
 
+test('both Toyol rush suggestions can defend wave two without another ability', () => {
+  for (const plan of [null, { site: 1, type: 2 }, { site: 6, type: 0 }]) {
+    const game = new Game()
+    assert.deepEqual(game.suggestedBuilds, [])
+    game.start()
+    advance(game, 133 / 60)
+    assert(game.openPacket())
+    advance(game, (494 - 133) / 60)
+    assert(game.awaken())
+    advance(game, (614 - 494) / 60)
+    assert.equal(game.wave, 2)
+    assert.equal(game.coins, 447)
+    assert.equal(game.lives, 20)
+    assert.equal(game.suggestedBuilds.length, 2)
+    if (plan) {
+      assert(game.suggestedBuilds.some(({ site, type }) => site === plan.site && type === plan.type))
+      assert(game.build(plan.site, plan.type))
+      assert(game.suggestedBuilds.every(({ site }) => site !== plan.site))
+    }
+    playWave(game)
+    assert.equal(game.lives, plan ? 20 : 13)
+    assert.deepEqual(game.suggestedBuilds, [])
+  }
+})
+
+test('wave two only marks affordable options on open plots during planning', () => {
+  const game = new Game()
+  game.wave = 2
+  game.coins = 80
+  assert.deepEqual(game.suggestedBuilds, [{ site: 6, type: 0 }])
+  assert(game.build(6, 0))
+  game.coins = 100
+  assert.deepEqual(game.suggestedBuilds, [{ site: 1, type: 2 }])
+  game.start()
+  assert.deepEqual(game.suggestedBuilds, [])
+})
+
 test('a bare shrine falls, ending combat and blocking further purchases', () => {
   const game = new Game()
   game.sell(0)

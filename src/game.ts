@@ -129,6 +129,11 @@ export function formation(wave: number) {
   return Array.from(group, Number)
 }
 
+const toyolPlans = [
+  { site: 1, type: 2 },
+  { site: 6, type: 0 },
+] as const
+
 export type Tower = { type: number; level: number; spent: number; cooldown: number; recoil: number }
 export function stats(type: number, level: number) {
   const def = towers[type]
@@ -248,6 +253,10 @@ export class Game {
   }
   get remaining() {
     return this.pending.length + this.enemies.length
+  }
+  get suggestedBuilds() {
+    if (this.phase !== 'prep' || this.wave !== 2) return []
+    return toyolPlans.filter(({ site, type }) => !this.units[site] && this.coins >= towers[type].price)
   }
   get litSpirits() {
     return this.enemies.filter((e) => e.hp > 0 && e.lit > 0)
@@ -491,7 +500,8 @@ export class Game {
       this.sound('victory')
     } else {
       this.phase = 'prep'
-      this.message('Wave ' + this.wave + ' cleared  ·  +RM ' + payout)
+      const next = this.wave === 1 ? '  ·  Toyol rush next' : ''
+      this.message('Wave ' + this.wave + ' cleared  ·  +RM ' + payout + next)
       this.wave++
       this.sound('upgrade')
     }

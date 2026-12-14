@@ -9,6 +9,7 @@ export class Soundscape {
   muted = false
   private context?: AudioContext
   private bus?: GainNode
+  private effectsGain?: GainNode
   private noise?: AudioBuffer
   private nextBeat = 0
   private nextPop = 0
@@ -65,10 +66,13 @@ export class Soundscape {
     const gain = ctx.createGain()
     gain.gain.value = 1.35
     voice.connect(gain).connect(this.bus!)
+    // Both recordings arrive normalized. Duck even the already-scheduled bells.
+    this.effectsGain!.gain.setTargetAtTime(0.38, ctx.currentTime, 0.018)
     this.scoreGain!.gain.setTargetAtTime(0.14, ctx.currentTime, 0.035)
     voice.onended = () => {
       if (this.speech !== voice) return
       this.speech = undefined
+      this.effectsGain!.gain.setTargetAtTime(1, ctx.currentTime, 0.16)
       this.scoreGain!.gain.setTargetAtTime(0.31, ctx.currentTime, 0.16)
       this.cues.shift()
       void this.speak()
@@ -94,7 +98,7 @@ export class Soundscape {
     // Also discard scheduled gongs, lion beats and pending decodes from this run.
     if (this.context) void this.context.close()
     this.context = undefined
-    this.bus = this.scoreGain = undefined
+    this.bus = this.scoreGain = this.effectsGain = undefined
     this.noise = undefined
     this.speech = undefined
     this.tracks.clear()
@@ -110,6 +114,8 @@ export class Soundscape {
       const ctx = (this.context = new AudioContext())
       this.bus = ctx.createGain()
       this.bus.gain.value = 0.58
+      this.effectsGain = ctx.createGain()
+      this.effectsGain.connect(this.bus)
       const limiter = ctx.createDynamicsCompressor()
       this.bus.connect(limiter).connect(ctx.destination)
       this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
@@ -145,7 +151,7 @@ export class Soundscape {
     env.gain.setValueAtTime(0.00001, start)
     env.gain.exponentialRampToValueAtTime(peak, start + attack)
     env.gain.exponentialRampToValueAtTime(0.00001, start + life)
-    env.connect(this.bus!)
+    env.connect(this.effectsGain!)
     if (voice === 'noise') {
       const n = ctx.createBufferSource()
       n.buffer = this.noise!
